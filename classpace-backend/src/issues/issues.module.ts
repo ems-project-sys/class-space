@@ -7,5 +7,6 @@ import { IssuesService } from './issues.service';
   imports: [AuthModule],
   controllers: [IssuesController],
   providers: [IssuesService],
+  exports: [IssuesService],
 })
 export class IssuesModule {}

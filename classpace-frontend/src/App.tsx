@@ -1,18 +1,33 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ApiService } from './apiService.js';
 import AuthPage from './components/AuthPage';
 import Dashboard from './components/Dashboard';
 
 function App() {
-    const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(
-        localStorage.getItem('classSpaceUserName') &&
+  const [isAuthenticated, setIsAuthenticated] = useState(() =>
+    Boolean(
+      localStorage.getItem('classSpaceUserName') &&
         localStorage.getItem('classSpaceAccessToken'),
-    ));
+    ),
+  );
 
-    if (!isAuthenticated) {
-        return <AuthPage onLoginSuccess={() => setIsAuthenticated(true)} />;
-    }
+  useEffect(() => {
+    const savedTheme = localStorage.getItem('classSpaceTheme') || 'light';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+  }, []);
 
-    return <Dashboard onLogout={() => setIsAuthenticated(false)} />;
+  if (!isAuthenticated) {
+    return <AuthPage onLoginSuccess={() => setIsAuthenticated(true)} />;
+  }
+
+  return (
+    <Dashboard
+      onLogout={() => {
+        ApiService.clearSession();
+        setIsAuthenticated(false);
+      }}
+    />
+  );
 }
 
 export default App;

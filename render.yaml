@@ -4,15 +4,49 @@ services:
     runtime: node
     plan: free
     rootDir: classpace-backend
-    buildCommand: npm ci && npx prisma generate && npx prisma migrate deploy && npx prisma db execute --file prisma/seed.sql && npm run build
+    buildCommand: npm ci && npx prisma generate --config prisma7.config.ts && npx prisma migrate deploy --config prisma7.config.ts && npx prisma db execute --file prisma/seed.sql --config prisma7.config.ts && npm run build
     startCommand: npm run start:prod
     healthCheckPath: /health
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: FRONTEND_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        value: "ClassSpace WSB Merito <no-reply@classspace.local>"
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        value: "gpt-4o-mini"
+      - key: ALERT_WEBHOOK_URL
+        sync: false
+      - key: SSO_PROVIDER_NAME
+        value: "WSB Merito (Microsoft 365)"
+      - key: SSO_AUTHORIZE_URL
+        sync: false
+      - key: SSO_TOKEN_URL
+        sync: false
+      - key: SSO_USERINFO_URL
+        sync: false
+      - key: SSO_CLIENT_ID
+        sync: false
+      - key: SSO_CLIENT_SECRET
+        sync: false
+      - key: SSO_REDIRECT_URI
+        sync: false
+      - key: SSO_ALLOWED_DOMAIN
         sync: false
 
   - type: web

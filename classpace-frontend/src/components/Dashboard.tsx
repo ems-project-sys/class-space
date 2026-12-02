@@ -1,60 +1,122 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { ApiService } from '../apiService.js';
 import LecturerView from './LecturerView';
 import ReceptionView from './ReceptionView';
 
 interface DashboardProps {
-    onLogout: () => void;
+  onLogout: () => void;
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  wykladowca: 'Wykładowca',
+  portiernia: 'Portiernia',
+  admin: 'Administrator',
+};
+
 export default function Dashboard({ onLogout }: DashboardProps) {
-    const [role] = useState(localStorage.getItem('classSpaceUserRole') || 'wykladowca');
+  const [role, setRole] = useState(
+    () => localStorage.getItem('classSpaceUserRole') || 'wykladowca',
+  );
+  const [userName, setUserName] = useState(
+    () => localStorage.getItem('classSpaceUserName') || 'Użytkownik',
+  );
+  const [theme, setTheme] = useState<'light' | 'dark'>(
+    () => (localStorage.getItem('classSpaceTheme') as 'light' | 'dark') || 'light',
+  );
 
-    const handleLogout = () => {
-        localStorage.removeItem('classSpaceUserName');
-        localStorage.removeItem('classSpaceUserRole');
-        localStorage.removeItem('classSpaceAccessToken');
-        onLogout();
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('classSpaceTheme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    let active = true;
+    ApiService.fetchMe()
+      .then((user) => {
+        if (!active) return;
+        setRole(user.role);
+        setUserName(user.name);
+      })
+      .catch(() => {
+        if (active) {
+          onLogout();
+        }
+      });
+    return () => {
+      active = false;
     };
+  }, [onLogout]);
 
-    const toggleTheme = () => {
-        const html = document.documentElement;
-        const isLight = html.getAttribute('data-theme') === 'light';
-        const newTheme = isLight ? 'dark' : 'light';
-        html.setAttribute('data-theme', newTheme);
-        localStorage.setItem('classSpaceTheme', newTheme);
-    };
+  const handleLogout = async () => {
+    await ApiService.logout();
+    onLogout();
+  };
 
-    useEffect(() => {
-        const savedTheme = localStorage.getItem('classSpaceTheme') || 'light';
-        document.documentElement.setAttribute('data-theme', savedTheme);
-    }, []);
+  const handleLogoutAll = async () => {
+    await ApiService.logoutAll();
+    onLogout();
+  };
 
-    return (
-        <div id="app-page">
-            <div className="container">
-                {role !== 'wykladowca' && (
-                    <div className="top-actions">
-                        <button className="theme-toggle" onClick={toggleTheme}>Alternatywny Motyw</button>
-                        <button className="btn btn-return" onClick={handleLogout} style={{ padding: '6px 12px', fontSize: '13px' }}>
-                            Wyloguj
-                        </button>
-                    </div>
-                )}
-
-                {/* --- MAIN VIEW RENDERER --- */}
-                {role === 'wykladowca' && <LecturerView onLogout={handleLogout} />}
-                {role === 'portiernia' && <ReceptionView />}
-                {role === 'admin' && (
-                    <div style={{ padding: '20px', border: '1px solid var(--danger)' }}>
-                        <h3 style={{ color: 'var(--danger)' }}>Admin Access Granted</h3>
-                        <p>Zarządzanie systemem w przygotowaniu...</p>
-                        {/* <AdminView /> will be implemented later */}
-                    </div>
-                )}
-                {!['wykladowca', 'portiernia', 'admin'].includes(role) && (
-                    <div style={{ color: 'var(--danger)' }}>Brak uprawnień do wyświetlenia systemu.</div>
-                )}
+  return (
+    <div id="app-page">
+      <div className="container">
+        <header className="header app-header">
+          <div>
+            <h1>ClassSpace – {userName}</h1>
+            <p className="subtitle">
+              Uniwersytet WSB Merito Gdynia (Budynek TO) &middot; Rola:{' '}
+              <strong>{ROLE_LABELS[role] || role}</strong>
+            </p>
+          </div>
+          <div className="header-actions">
+            <div className="theme-switcher" role="group" aria-label="Wybór motywu">
+              <button
+                type="button"
+                className={`btn btn-sm ${theme === 'light' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setTheme('light')}
+                aria-pressed={theme === 'light'}
+              >
+                Jasny
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${theme === 'dark' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setTheme('dark')}
+                aria-pressed={theme === 'dark'}
+              >
+                Ciemny
+              </button>
             </div>
-        </div>
-    );
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => void handleLogoutAll()}
+              title="Unieważnia sesję na wszystkich urządzeniach"
+            >
+              Wyloguj wszędzie
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger-outline btn-sm"
+              onClick={() => void handleLogout()}
+            >
+              Wyloguj
+            </button>
+          </div>
+        </header>
+
+        <main id="main-content">
+          {role === 'wykladowca' && <LecturerView />}
+          {(role === 'portiernia' || role === 'admin') && (
+            <ReceptionView role={role} />
+          )}
+          {!['wykladowca', 'portiernia', 'admin'].includes(role) && (
+            <div className="alert alert-danger" role="alert">
+              Brak uprawnień do wyświetlenia systemu.
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
 }

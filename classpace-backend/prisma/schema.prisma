@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -13,26 +8,71 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         String
-  createdAt    DateTime @default(now())
+  id                  String    @id @default(cuid())
+  name                String
+  email               String    @unique
+  passwordHash        String
+  role                String    @default("wykladowca")
+  isActive            Boolean   @default(true)
+  ssoProvider         String?
+  ssoSubject          String?
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
 
-  reservations   Reservation[]
-  reportedIssues Issue[]        @relation("IssueReporter")
-  resolvedIssues Issue[]        @relation("IssueResolver")
-  notifications  Notification[]
-  issueLogs      IssueLog[]
-  systemLogs     SystemLog[]
+  reservations          Reservation[]        @relation("ReservationOwner")
+  cancelledReservations Reservation[]        @relation("ReservationCanceller")
+  reportedIssues        Issue[]              @relation("IssueReporter")
+  resolvedIssues        Issue[]              @relation("IssueResolver")
+  notifications         Notification[]
+  issueLogs             IssueLog[]
+  systemLogs            SystemLog[]
+  sessions              Session[]
+  passwordResetTokens   PasswordResetToken[]
+  aiQueryLogs           AiQueryLog[]
+
+  @@unique([ssoProvider, ssoSubject])
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  refreshTokenHash String    @unique
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Room {
   id           String   @id
+  name         String   @default("")
+  building     String   @default("TO")
+  floor        Int      @default(0)
   type         String
   capacity     Int
   hasProjector Boolean  @default(false)
+  equipment    String[] @default([])
+  isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -40,25 +80,31 @@ model Room {
   issues       Issue[]
   issueLogs    IssueLog[]
   systemLogs   SystemLog[]
+
+  @@index([building, floor])
+  @@index([isActive])
 }
 
 model Reservation {
-  id          String    @id @default(cuid())
-  roomId      String
-  userId      String
-  date        String
-  startTime   String
-  endTime     String
-  subject     String
-  status      String    @default("ACTIVE")
-  createdAt   DateTime  @default(now())
-  cancelledAt DateTime?
+  id            String    @id @default(cuid())
+  roomId        String
+  userId        String
+  date          String
+  startTime     String
+  endTime       String
+  subject       String
+  status        String    @default("ACTIVE")
+  cancelReason  String?
+  cancelledById String?
+  createdAt     DateTime  @default(now())
+  cancelledAt   DateTime?
 
-  room Room @relation(fields: [roomId], references: [id])
-  user User @relation(fields: [userId], references: [id])
+  room        Room  @relation(fields: [roomId], references: [id])
+  user        User  @relation("ReservationOwner", fields: [userId], references: [id])
+  cancelledBy User? @relation("ReservationCanceller", fields: [cancelledById], references: [id])
 
-  @@index([roomId, date])
-  @@index([userId])
+  @@index([roomId, date, status])
+  @@index([userId, status])
 }
 
 model Issue {
@@ -117,4 +163,22 @@ model SystemLog {
   room Room? @relation(fields: [roomId], references: [id])
 
   @@index([createdAt])
+  @@index([action])
+}
+
+model AiQueryLog {
+  id           String   @id @default(cuid())
+  userId       String?
+  prompt       String
+  provider     String
+  status       String
+  latencyMs    Int
+  matchedRooms Int      @default(0)
+  errorMessage String?
+  createdAt    DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([status])
 }

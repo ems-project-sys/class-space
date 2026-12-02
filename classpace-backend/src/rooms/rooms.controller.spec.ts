@@ -1,5 +1,5 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma.service';
 import { RoomsController } from './rooms.controller';
 import { RoomsService } from './rooms.service';
@@ -17,6 +17,10 @@ describe('RoomsController', () => {
           useValue: {
             room: {
               findMany: jest.fn(),
+              findUnique: jest.fn(),
+            },
+            session: {
+              findUnique: jest.fn(),
             },
           },
         },
