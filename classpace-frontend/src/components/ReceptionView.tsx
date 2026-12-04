@@ -57,7 +57,7 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
 
   const loadAll = useCallback(async () => {
     try {
-      const [ov, rms, iss, resList, sysLogs] = await Promise.all([
+      const [ov, rms, iss, resList] = await Promise.all([
         ApiService.fetchAdminOverview(),
         ApiService.fetchAdminRooms(),
         ApiService.fetchIssues(issueStatusFilter),
@@ -65,21 +65,21 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
           date: resDateFilter || undefined,
           status: resStatusFilter,
         }),
-        ApiService.fetchSystemLogs(60),
       ]);
       setOverview(ov);
       setRooms(rms);
       setIssues(iss);
       setReservations(resList);
-      setLogs(sysLogs);
 
       if (isAdmin) {
-        const [usr, metrics] = await Promise.all([
+        const [usr, metrics, sysLogs] = await Promise.all([
           ApiService.fetchAdminUsers(),
           ApiService.fetchAiMetrics(),
+          ApiService.fetchSystemLogs(60),
         ]);
         setUsers(usr);
         setAiMetrics(metrics);
+        setLogs(sysLogs);
       }
     } catch (error: unknown) {
       setNotice({
@@ -244,7 +244,11 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
       <div className="staff-banner">
         <div>
           <h2>{isAdmin ? 'Panel Administracyjny i Portierni' : 'Panel Portierni'}</h2>
-          <p className="subtitle">Synchronizacja z bazą PostgreSQL (Budynek TO)</p>
+          <p className="subtitle">
+            {isAdmin
+              ? 'Zarządzanie salami, rezerwacjami, usterkami, użytkownikami i monitoringiem (Budynek TO)'
+              : 'Bieżąca obsługa rezerwacji, wydawania kluczy i zgłoszeń usterek (Budynek TO)'}
+          </p>
         </div>
         <div className="staff-clock" aria-label="Aktualna godzina">
           {currentTime}
@@ -271,12 +275,14 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
               {overview.openIssues}
             </strong>
           </div>
-          <div className="kpi-card">
-            <span className="kpi-label">Użytkownicy / Zapytania AI (24h)</span>
-            <strong className="kpi-value">
-              {overview.totalUsers} / {overview.aiQueriesLast24h}
-            </strong>
-          </div>
+          {isAdmin && (
+            <div className="kpi-card">
+              <span className="kpi-label">Użytkownicy / Zapytania AI (24h)</span>
+              <strong className="kpi-value">
+                {overview.totalUsers} / {overview.aiQueriesLast24h}
+              </strong>
+            </div>
+          )}
         </section>
       )}
 
@@ -319,15 +325,17 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
             Użytkownicy i role ({users.length})
           </button>
         )}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'logs'}
-          className={`pill ${activeTab === 'logs' ? 'active' : ''}`}
-          onClick={() => setActiveTab('logs')}
-        >
-          Logi i monitoring
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'logs'}
+            className={`pill ${activeTab === 'logs' ? 'active' : ''}`}
+            onClick={() => setActiveTab('logs')}
+          >
+            Logi i monitoring
+          </button>
+        )}
       </nav>
 
       {/* ZAKŁADKA: REZERWACJE */}
@@ -701,10 +709,10 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
         </section>
       )}
 
-      {/* ZAKŁADKA: LOGI I MONITORING */}
-      {activeTab === 'logs' && (
+      {/* ZAKŁADKA: LOGI I MONITORING (TYLKO ADMIN) */}
+      {activeTab === 'logs' && isAdmin && (
         <section>
-          {isAdmin && aiMetrics && (
+          {aiMetrics && (
             <div className="admin-form-card">
               <h3>Monitoring asystenta AI</h3>
               <p className="subtitle">
@@ -812,7 +820,7 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
             </p>
             <form onSubmit={handleCancelReservation}>
               <div className="input-group">
-                <label htmlFor="staff-cancel-reason">Powód anulowania (zostanie wysłany e-mailem)</label>
+                <label htmlFor="staff-cancel-reason">Powód anulowania (zapisany w historii)</label>
                 <input
                   id="staff-cancel-reason"
                   className="form-input"

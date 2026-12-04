@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiService, type SsoConfigResponse } from '../apiService.js';
 
-type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
+type AuthMode = 'login' | 'register' | 'forgot';
 
 const getErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
@@ -12,8 +12,6 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [ssoConfig, setSsoConfig] = useState<SsoConfigResponse | null>(null);
@@ -24,14 +22,7 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const tokenFromUrl = params.get('resetToken');
     const ssoCode = params.get('code');
-
-    if (tokenFromUrl) {
-      setResetToken(tokenFromUrl);
-      setMode('reset');
-      window.history.replaceState({}, '', window.location.pathname);
-    }
 
     if (ssoCode) {
       window.history.replaceState({}, '', window.location.pathname);
@@ -55,7 +46,9 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
 
     ApiService.getSsoConfig()
       .then((cfg) => setSsoConfig(cfg))
-      .catch(() => setSsoConfig({ enabled: false, providerName: 'WSB Merito (Microsoft 365)' }));
+      .catch(() =>
+        setSsoConfig({ enabled: false, providerName: 'WSB Merito (Microsoft 365)' }),
+      );
   }, [onLoginSuccess]);
 
   const switchMode = (next: AuthMode) => {
@@ -113,70 +106,18 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
     }
   };
 
-  const handleForgotPassword = async (e: FormEvent) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-    setAlertMsg(null);
-    try {
-      const res = await ApiService.requestPasswordReset(email.trim());
-      if (res.devResetToken) {
-        setResetToken(res.devResetToken);
-        setMode('reset');
-        setAlertMsg({
-          text: `${res.message} (Tryb lokalny bez SMTP: kod resetu został automatycznie wpisany poniżej).`,
-          type: 'info',
-        });
-      } else {
-        setAlertMsg({ text: res.message, type: 'success' });
-      }
-    } catch (error: unknown) {
-      setAlertMsg({
-        text: getErrorMessage(error, 'Nie udało się wysłać żądania resetu hasła.'),
-        type: 'danger',
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleResetPassword = async (e: FormEvent) => {
-    e.preventDefault();
-    setAlertMsg(null);
-    if (!/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(newPassword)) {
-      setAlertMsg({
-        text: 'Nowe hasło musi mieć minimum 8 znaków, w tym literę i cyfrę.',
-        type: 'danger',
-      });
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const res = await ApiService.resetPassword(resetToken.trim(), newPassword);
-      setNewPassword('');
-      setResetToken('');
-      setMode('login');
-      setAlertMsg({ text: res.message, type: 'success' });
-    } catch (error: unknown) {
-      setAlertMsg({
-        text: getErrorMessage(error, 'Nie udało się zmienić hasła.'),
-        type: 'danger',
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleSsoClick = () => {
     if (ssoConfig?.enabled && ssoConfig.authorizationUrl) {
       window.location.href = ssoConfig.authorizationUrl;
       return;
     }
     setAlertMsg({
-      text: 'Logowanie uczelniane SSO (Microsoft 365 / OIDC) jest gotowe po stronie API — wymaga wpisania zmiennych SSO_* w pliku .env przy wdrożeniu na uczelni.',
+      text: 'Logowanie przez uczelniane konto WSB Merito (Microsoft 365 SSO) jest obecnie w budowie — wymaga integracji po stronie działu IT uczelni. Skorzystaj z logowania e-mail i hasłem.',
       type: 'info',
     });
   };
+
+  const ssoLabel = ssoConfig?.providerName || 'WSB Merito (Microsoft 365)';
 
   return (
     <main id="main-content" className="login-page">
@@ -208,8 +149,8 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
           <button
             type="button"
             role="tab"
-            aria-selected={mode === 'forgot' || mode === 'reset'}
-            className={`tab-btn ${mode === 'forgot' || mode === 'reset' ? 'active' : ''}`}
+            aria-selected={mode === 'forgot'}
+            className={`tab-btn ${mode === 'forgot' ? 'active' : ''}`}
             onClick={() => switchMode('forgot')}
           >
             Reset hasła
@@ -275,7 +216,8 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
               onClick={handleSsoClick}
               disabled={isSubmitting}
             >
-              Zaloguj przez {ssoConfig?.providerName || 'WSB Merito SSO'}
+              <span>Zaloguj przez {ssoLabel}</span>
+              {!ssoConfig?.enabled && <span className="badge badge-subtle">W budowie</span>}
             </button>
           </form>
         )}
@@ -340,62 +282,39 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
         )}
 
         {mode === 'forgot' && (
-          <form className="auth-form" onSubmit={handleForgotPassword}>
-            <p className="helper-text">
-              Podaj swój adres e-mail. Wyślemy jednorazowy link/kod ważny przez 15 minut.
-            </p>
+          <div className="auth-form">
+            <div className="alert alert-info" role="status">
+              <strong>Funkcja w budowie</strong>
+              <p className="helper-text">
+                Automatyczne resetowanie hasła przez uczelnianą pocztę e-mail oczekuje na
+                podłączenie serwera pocztowego (SMTP) WSB Merito. W celu zmiany hasła lub
+                odblokowania konta skontaktuj się z administratorem systemu.
+              </p>
+            </div>
+
             <div className="input-group">
               <label htmlFor="forgot-email">Adres e-mail</label>
               <input
                 id="forgot-email"
                 type="email"
-                autoComplete="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
+                placeholder="np. jan.kowalski@wsb.pl"
+                disabled
               />
             </div>
-            <button type="submit" className="btn btn-primary btn-full" disabled={isSubmitting}>
-              {isSubmitting ? 'Wysyłanie...' : 'Wyślij instrukcję resetu'}
+
+            <button type="button" className="btn btn-outline btn-full" disabled>
+              Wyślij link resetujący (w budowie)
             </button>
+
             <button
               type="button"
               className="btn-link auth-secondary-link"
-              onClick={() => switchMode('reset')}
+              onClick={() => switchMode('login')}
             >
-              Mam już kod resetu – ustaw nowe hasło
+              Wróć do logowania
             </button>
-          </form>
-        )}
-
-        {mode === 'reset' && (
-          <form className="auth-form" onSubmit={handleResetPassword}>
-            <div className="input-group">
-              <label htmlFor="reset-token">Kod resetu z wiadomości e-mail</label>
-              <input
-                id="reset-token"
-                type="text"
-                value={resetToken}
-                onChange={(e) => setResetToken(e.target.value)}
-                required
-              />
-            </div>
-            <div className="input-group">
-              <label htmlFor="reset-password">Nowe hasło (min. 8 znaków, litera + cyfra)</label>
-              <input
-                id="reset-password"
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                minLength={8}
-                required
-              />
-            </div>
-            <button type="submit" className="btn btn-primary btn-full" disabled={isSubmitting}>
-              {isSubmitting ? 'Zapisywanie...' : 'Zmień hasło'}
-            </button>
-          </form>
+          </div>
         )}
       </div>
     </main>

@@ -114,7 +114,7 @@ export class AdminController {
   }
 
   @Get('logs')
-  @Roles('admin', 'portiernia')
+  @Roles('admin')
   getLogs(@Query('limit') limit?: string) {
     const parsed = limit ? Number.parseInt(limit, 10) : 100;
     return this.adminService.getSystemLogs(Number.isNaN(parsed) ? 100 : parsed);
