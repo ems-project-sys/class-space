@@ -25,6 +25,11 @@ const clearSession = () => {
   localStorage.removeItem('classSpaceUserEmail');
 };
 
+const notifyUnauthorized = () => {
+  clearSession();
+  window.dispatchEvent(new Event('classspace:unauthorized'));
+};
+
 let refreshInFlight = null;
 
 const tryRefreshSession = async () => {
@@ -84,7 +89,7 @@ const request = async (path, options = {}, allowRetry = true) => {
     if (refreshed) {
       return request(path, options, false);
     }
-    clearSession();
+    notifyUnauthorized();
   }
 
   const data = await response.json().catch(() => null);
@@ -246,13 +251,25 @@ export const ApiService = {
     }),
 
   downloadReservationIcs: async (reservationId, fallbackName = 'rezerwacja.ics') => {
-    const token = getAccessToken();
-    const response = await fetch(
-      `${API_URL}/reservations/${encodeURIComponent(reservationId)}/ics`,
-      {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      },
-    );
+    const fetchFile = () => {
+      const token = getAccessToken();
+      return fetch(
+        `${API_URL}/reservations/${encodeURIComponent(reservationId)}/ics`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        },
+      );
+    };
+
+    let response = await fetchFile();
+    if (response.status === 401) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) {
+        response = await fetchFile();
+      } else {
+        notifyUnauthorized();
+      }
+    }
 
     if (!response.ok) {
       throw new Error('Nie udało się wygenerować pliku kalendarza (.ics).');

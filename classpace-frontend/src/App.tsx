@@ -14,6 +14,12 @@ function App() {
   useEffect(() => {
     const savedTheme = localStorage.getItem('classSpaceTheme') || 'light';
     document.documentElement.setAttribute('data-theme', savedTheme);
+
+    const handleUnauthorized = () => setIsAuthenticated(false);
+    window.addEventListener('classspace:unauthorized', handleUnauthorized);
+    return () => {
+      window.removeEventListener('classspace:unauthorized', handleUnauthorized);
+    };
   }, []);
 
   if (!isAuthenticated) {

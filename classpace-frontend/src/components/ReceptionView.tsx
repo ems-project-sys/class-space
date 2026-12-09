@@ -28,6 +28,7 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
     message: string;
     type: 'success' | 'error' | 'info';
   } | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [rooms, setRooms] = useState<ApiRoomSummary[]>([]);
@@ -54,6 +55,12 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
   const [newRoomCapacity, setNewRoomCapacity] = useState('30');
   const [newRoomProjector, setNewRoomProjector] = useState(true);
   const [newRoomEquipment, setNewRoomEquipment] = useState('Rzutnik, Tablica');
+
+  useEffect(() => {
+    if (!isAdmin && (activeTab === 'users' || activeTab === 'logs')) {
+      setActiveTab('reservations');
+    }
+  }, [isAdmin, activeTab]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -131,7 +138,8 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
 
   const handleResolveSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!resolveTarget || resolutionText.trim().length < 3) return;
+    if (!resolveTarget || resolutionText.trim().length < 3 || isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await ApiService.resolveIssue(resolveTarget.id, resolutionText.trim());
       setNotice({
@@ -146,12 +154,15 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
         message: getErrorMessage(error, 'Błąd podczas zamykania usterki.'),
         type: 'error',
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleCancelReservation = async (e: FormEvent) => {
     e.preventDefault();
-    if (!cancelTarget) return;
+    if (!cancelTarget || isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await ApiService.cancelAdminReservation(
         cancelTarget.id,
@@ -169,11 +180,15 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
         message: getErrorMessage(error, 'Nie udało się anulować rezerwacji.'),
         type: 'error',
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleCreateRoom = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await ApiService.createAdminRoom({
         id: newRoomId.trim(),
@@ -198,6 +213,8 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
         message: getErrorMessage(error, 'Nie udało się utworzyć sali.'),
         type: 'error',
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -279,7 +296,7 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
             <div className="kpi-card">
               <span className="kpi-label">Użytkownicy / Zapytania AI (24h)</span>
               <strong className="kpi-value">
-                {overview.totalUsers} / {overview.aiQueriesLast24h}
+                {overview.totalUsers ?? 0} / {overview.aiQueriesLast24h ?? 0}
               </strong>
             </div>
           )}
@@ -595,8 +612,12 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
                   />
                   Posiada rzutnik
                 </label>
-                <button type="submit" className="btn btn-primary btn-sm">
-                  Dodaj salę
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? 'Dodawanie...' : 'Dodaj salę'}
                 </button>
               </div>
             </form>
@@ -783,11 +804,12 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
                   type="button"
                   className="btn btn-outline"
                   onClick={() => setResolveTarget(null)}
+                  disabled={isSubmitting}
                 >
                   Anuluj
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Oznacz jako naprawioną
+                <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                  {isSubmitting ? 'Zapisywanie...' : 'Oznacz jako naprawioną'}
                 </button>
               </div>
             </form>
@@ -834,11 +856,12 @@ export default function ReceptionView({ role }: { role: 'portiernia' | 'admin' }
                   type="button"
                   className="btn btn-outline"
                   onClick={() => setCancelTarget(null)}
+                  disabled={isSubmitting}
                 >
                   Wróć
                 </button>
-                <button type="submit" className="btn btn-danger">
-                  Potwierdź anulowanie
+                <button type="submit" className="btn btn-danger" disabled={isSubmitting}>
+                  {isSubmitting ? 'Anulowanie...' : 'Potwierdź anulowanie'}
                 </button>
               </div>
             </form>

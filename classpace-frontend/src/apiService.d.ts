@@ -144,11 +144,11 @@ export interface AssistantResponse {
 export interface AdminOverview {
   totalRooms: number;
   activeRooms: number;
-  totalUsers: number;
+  totalUsers?: number;
   activeReservationsToday: number;
   openIssues: number;
-  aiQueriesLast24h: number;
-  aiErrorsLast24h: number;
+  aiQueriesLast24h?: number;
+  aiErrorsLast24h?: number;
   timestamp: string;
 }
 

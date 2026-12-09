@@ -217,7 +217,12 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
               disabled={isSubmitting}
             >
               <span>Zaloguj przez {ssoLabel}</span>
-              {!ssoConfig?.enabled && <span className="badge badge-subtle">W budowie</span>}
+              {!ssoConfig?.enabled && (
+                <>
+                  {' '}
+                  <span className="badge badge-subtle">W budowie</span>
+                </>
+              )}
             </button>
           </form>
         )}
@@ -251,15 +256,24 @@ export default function AuthPage({ onLoginSuccess }: { onLoginSuccess: () => voi
 
             <div className="input-group">
               <label htmlFor="reg-password">Hasło (min. 8 znaków, litera + cyfra)</label>
-              <input
-                id="reg-password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                minLength={8}
-                required
-              />
+              <div className="password-field">
+                <input
+                  id="reg-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? 'Ukryj' : 'Pokaż'}
+                </button>
+              </div>
             </div>
 
             <div className="input-group">

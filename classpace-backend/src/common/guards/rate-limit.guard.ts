@@ -4,9 +4,11 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Optional,
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
 import type { Request, Response } from 'express';
 
 export interface RateLimitOptions {
@@ -28,7 +30,10 @@ interface Bucket {
 export class RateLimitGuard implements CanActivate {
   private readonly buckets = new Map<string, Bucket>();
 
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    @Optional() private readonly jwt?: JwtService,
+  ) {}
 
   canActivate(context: ExecutionContext): boolean {
     const options = this.reflector.getAllAndOverride<RateLimitOptions>(
@@ -54,7 +59,19 @@ export class RateLimitGuard implements CanActivate {
       request.ip ||
       'unknown';
 
-    const identity = request.user?.sub ? `user:${request.user.sub}` : `ip:${ip}`;
+    let userId = request.user?.sub;
+    if (!userId && this.jwt && request.headers.authorization?.startsWith('Bearer ')) {
+      try {
+        const verified = this.jwt.verify<{ sub?: string }>(
+          request.headers.authorization.slice(7),
+        );
+        userId = verified?.sub;
+      } catch {
+        // Nieprawidłowy token rozliczamy po adresie IP
+      }
+    }
+
+    const identity = userId ? `user:${userId}` : `ip:${ip}`;
     const bucketKey = `${options.keyPrefix || request.path}:${identity}`;
     const now = Date.now();
 

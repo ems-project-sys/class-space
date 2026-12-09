@@ -72,6 +72,9 @@ const STANDARD_SLOTS: Array<[string, string]> = [
   ['20:15', '21:45'],
 ];
 
+const compareRooms = (a: { floor: number; id: string }, b: { floor: number; id: string }) =>
+  a.floor - b.floor || a.id.localeCompare(b.id, 'pl', { numeric: true });
+
 @Injectable()
 export class RoomsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -124,23 +127,25 @@ export class RoomsService {
       orderBy: [{ floor: 'asc' }, { id: 'asc' }],
     });
 
-    const filtered = rooms.filter((room) => {
-      if (filters?.type) {
-        const needle = filters.type.toLocaleLowerCase('pl-PL');
-        const haystack = `${room.type} ${room.name}`.toLocaleLowerCase('pl-PL');
-        if (!haystack.includes(needle)) {
-          return false;
+    const filtered = rooms
+      .filter((room) => {
+        if (filters?.type) {
+          const needle = filters.type.toLocaleLowerCase('pl-PL');
+          const haystack = `${room.type} ${room.name}`.toLocaleLowerCase('pl-PL');
+          if (!haystack.includes(needle)) {
+            return false;
+          }
         }
-      }
-      if (filters?.equipmentKeyword) {
-        const needle = filters.equipmentKeyword.toLocaleLowerCase('pl-PL');
-        const haystack = `${room.name} ${room.type} ${room.equipment.join(' ')}`.toLocaleLowerCase('pl-PL');
-        if (!haystack.includes(needle)) {
-          return false;
+        if (filters?.equipmentKeyword) {
+          const needle = filters.equipmentKeyword.toLocaleLowerCase('pl-PL');
+          const haystack = `${room.name} ${room.type} ${room.equipment.join(' ')}`.toLocaleLowerCase('pl-PL');
+          if (!haystack.includes(needle)) {
+            return false;
+          }
         }
-      }
-      return true;
-    });
+        return true;
+      })
+      .sort(compareRooms);
 
     return filtered.map((room) => ({
       id: room.id,
@@ -162,6 +167,10 @@ export class RoomsService {
     targetDate: string,
     includeInactive = false,
   ): Promise<RoomSummary[]> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+      throw new BadRequestException('Data musi mieć format RRRR-MM-DD.');
+    }
+
     const rooms = await this.prisma.room.findMany({
       where: includeInactive ? undefined : { isActive: true },
       include: {
@@ -186,7 +195,7 @@ export class RoomsService {
       orderBy: [{ floor: 'asc' }, { id: 'asc' }],
     });
 
-    return rooms.map((room) => {
+    return rooms.sort(compareRooms).map((room) => {
       const reservation = room.reservations[0];
       const issue = room.issues[0];
 

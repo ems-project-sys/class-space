@@ -67,6 +67,7 @@ export default function LecturerView() {
 
   const [cancelTarget, setCancelTarget] = useState<ApiReservation | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [notice, setNotice] = useState<{
     message: string;
@@ -159,10 +160,6 @@ export default function LecturerView() {
       }
       if (filters.duration) setDuration(String(filters.duration));
 
-      if (result.navigationHint) {
-        setAssistantHint(result.navigationHint);
-      }
-
       const summaryParts = [
         filters.type ? `Typ: ${filters.type}` : null,
         filters.floor !== null ? formatFloor(filters.floor) : null,
@@ -172,11 +169,18 @@ export default function LecturerView() {
         filters.date ? `Data: ${filters.date}` : null,
       ].filter(Boolean);
 
-      setAssistantFeedback(
-        summaryParts.length > 0
-          ? `${result.message} Filtry: ${summaryParts.join(', ')} (${result.meta.latencyMs} ms).`
-          : `${result.message} (${result.meta.latencyMs} ms).`,
-      );
+      if (result.navigationHint) {
+        setAssistantHint(`${result.navigationHint} (${result.meta.latencyMs} ms)`);
+        if (summaryParts.length > 0) {
+          setAssistantFeedback(`Zastosowane filtry: ${summaryParts.join(', ')}.`);
+        }
+      } else {
+        setAssistantFeedback(
+          summaryParts.length > 0
+            ? `${result.message} Filtry: ${summaryParts.join(', ')} (${result.meta.latencyMs} ms).`
+            : `${result.message} (${result.meta.latencyMs} ms).`,
+        );
+      }
     } catch (error: unknown) {
       setAssistantFeedback(
         getErrorMessage(error, 'Nie udało się połączyć z asystentem AI.'),
@@ -234,8 +238,9 @@ export default function LecturerView() {
 
   const handleBooking = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selectedRoom || !subject.trim()) return;
+    if (!selectedRoom || !subject.trim() || isSubmitting) return;
 
+    setIsSubmitting(true);
     try {
       await ApiService.bookRoom(
         selectedRoom.id,
@@ -256,13 +261,16 @@ export default function LecturerView() {
         message: getErrorMessage(error, 'Nie udało się zarezerwować sali.'),
         type: 'error',
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleReportIssue = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selectedRoom || issueDescription.trim().length < 5) return;
+    if (!selectedRoom || issueDescription.trim().length < 5 || isSubmitting) return;
 
+    setIsSubmitting(true);
     try {
       await ApiService.reportIssue(selectedRoom.id, issueDescription.trim());
       setNotice({
@@ -278,13 +286,16 @@ export default function LecturerView() {
         message: getErrorMessage(error, 'Nie udało się zgłosić usterki.'),
         type: 'error',
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const confirmCancelReservation = async (event: FormEvent) => {
     event.preventDefault();
-    if (!cancelTarget) return;
+    if (!cancelTarget || isSubmitting) return;
 
+    setIsSubmitting(true);
     try {
       await ApiService.cancelRoom(cancelTarget.id, cancelReason.trim() || undefined);
       setNotice({
@@ -299,6 +310,8 @@ export default function LecturerView() {
         message: getErrorMessage(error, 'Nie udało się anulować rezerwacji.'),
         type: 'error',
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -674,8 +687,12 @@ export default function LecturerView() {
                   Godziny: {time} – {calculateEndTime(time, duration)}
                 </span>
               </div>
-              <button type="submit" className="btn btn-primary btn-full">
-                Zatwierdź rezerwację
+              <button
+                type="submit"
+                className="btn btn-primary btn-full"
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? 'Rezerwowanie...' : 'Zatwierdź rezerwację'}
               </button>
             </form>
 
@@ -703,8 +720,12 @@ export default function LecturerView() {
                     required
                   />
                 </div>
-                <button type="submit" className="btn btn-danger-outline btn-full">
-                  Wyślij zgłoszenie do portierni
+                <button
+                  type="submit"
+                  className="btn btn-danger-outline btn-full"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? 'Wysyłanie...' : 'Wyślij zgłoszenie do portierni'}
                 </button>
               </form>
             )}
@@ -752,11 +773,12 @@ export default function LecturerView() {
                   type="button"
                   className="btn btn-outline"
                   onClick={() => setCancelTarget(null)}
+                  disabled={isSubmitting}
                 >
                   Wróć
                 </button>
-                <button type="submit" className="btn btn-danger">
-                  Potwierdź anulowanie
+                <button type="submit" className="btn btn-danger" disabled={isSubmitting}>
+                  {isSubmitting ? 'Anulowanie...' : 'Potwierdź anulowanie'}
                 </button>
               </div>
             </form>

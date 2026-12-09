@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { getWarsawDateString } from '../common/utils/date.util';
 import { Prisma } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma.service';
@@ -32,7 +33,7 @@ export class ReservationsService {
   ) {}
 
   async findMine(userId: string, scope: 'ACTIVE' | 'HISTORY' | 'ALL' = 'ALL') {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getWarsawDateString();
 
     const where =
       scope === 'ACTIVE'
@@ -96,98 +97,111 @@ export class ReservationsService {
   async create(input: CreateReservationInput, user: AuthenticatedUser) {
     this.validateDateAndTime(input.date, input.startTime, input.endTime);
 
-    const reservation = await this.prisma.$transaction(
-      async (transaction) => {
-        const room = await transaction.room.findUnique({
-          where: { id: input.roomId },
-        });
+    let reservation;
+    try {
+      reservation = await this.prisma.$transaction(
+        async (transaction) => {
+          const room = await transaction.room.findUnique({
+            where: { id: input.roomId },
+          });
 
-        if (!room || !room.isActive) {
-          throw new NotFoundException('Sala nie istnieje lub jest wyłączona z użytku.');
-        }
+          if (!room || !room.isActive) {
+            throw new NotFoundException('Sala nie istnieje lub jest wyłączona z użytku.');
+          }
 
-        const openIssue = await transaction.issue.findFirst({
-          where: {
-            roomId: input.roomId,
-            status: { in: ['OPEN', 'IN_PROGRESS'] },
-          },
-        });
+          const openIssue = await transaction.issue.findFirst({
+            where: {
+              roomId: input.roomId,
+              status: { in: ['OPEN', 'IN_PROGRESS'] },
+            },
+          });
 
-        if (openIssue) {
-          throw new ConflictException(
-            'Sala ma aktywne zgłoszenie serwisowe i jest czasowo zablokowana.',
-          );
-        }
+          if (openIssue) {
+            throw new ConflictException(
+              'Sala ma aktywne zgłoszenie serwisowe i jest czasowo zablokowana.',
+            );
+          }
 
-        const conflictingReservation = await transaction.reservation.findFirst({
-          where: {
-            roomId: input.roomId,
-            date: input.date,
-            status: 'ACTIVE',
-            startTime: { lt: input.endTime },
-            endTime: { gt: input.startTime },
-          },
-          include: {
-            user: { select: { name: true } },
-          },
-        });
+          const conflictingReservation = await transaction.reservation.findFirst({
+            where: {
+              roomId: input.roomId,
+              date: input.date,
+              status: 'ACTIVE',
+              startTime: { lt: input.endTime },
+              endTime: { gt: input.startTime },
+            },
+            include: {
+              user: { select: { name: true } },
+            },
+          });
 
-        if (conflictingReservation) {
-          throw new ConflictException(
-            `Konflikt rezerwacji: sala ${input.roomId} jest już zajęta w godzinach ${conflictingReservation.startTime}–${conflictingReservation.endTime}.`,
-          );
-        }
+          if (conflictingReservation) {
+            throw new ConflictException(
+              `Konflikt rezerwacji: sala ${input.roomId} jest już zajęta w godzinach ${conflictingReservation.startTime}–${conflictingReservation.endTime}.`,
+            );
+          }
 
-        const created = await transaction.reservation.create({
-          data: {
-            roomId: input.roomId,
-            userId: user.sub,
-            date: input.date,
-            startTime: input.startTime,
-            endTime: input.endTime,
-            subject: input.subject.trim(),
-          },
-          include: {
-            room: {
-              select: {
-                id: true,
-                name: true,
-                building: true,
-                floor: true,
-                type: true,
-                capacity: true,
-                hasProjector: true,
+          const created = await transaction.reservation.create({
+            data: {
+              roomId: input.roomId,
+              userId: user.sub,
+              date: input.date,
+              startTime: input.startTime,
+              endTime: input.endTime,
+              subject: input.subject.trim(),
+            },
+            include: {
+              room: {
+                select: {
+                  id: true,
+                  name: true,
+                  building: true,
+                  floor: true,
+                  type: true,
+                  capacity: true,
+                  hasProjector: true,
+                },
               },
             },
-          },
-        });
-
-        if ('systemLog' in transaction && transaction.systemLog) {
-          await transaction.systemLog.create({
-            data: {
-              userId: user.sub,
-              roomId: input.roomId,
-              action: 'RESERVATION_CREATED',
-              details: `${input.date} ${input.startTime}-${input.endTime} | ${input.subject.trim()}`,
-            },
           });
-        }
 
-        if ('notification' in transaction && transaction.notification) {
-          await transaction.notification.create({
-            data: {
-              userId: user.sub,
-              message: `Potwierdzono rezerwację sali ${input.roomId} na dzień ${input.date} (${input.startTime}-${input.endTime}).`,
-            },
-          });
-        }
+          if ('systemLog' in transaction && transaction.systemLog) {
+            await transaction.systemLog.create({
+              data: {
+                userId: user.sub,
+                roomId: input.roomId,
+                action: 'RESERVATION_CREATED',
+                details: `${input.date} ${input.startTime}-${input.endTime} | ${input.subject.trim()}`,
+              },
+            });
+          }
 
-        return created;
-      },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      },
-    );
+          if ('notification' in transaction && transaction.notification) {
+            await transaction.notification.create({
+              data: {
+                userId: user.sub,
+                message: `Potwierdzono rezerwację sali ${input.roomId} na dzień ${input.date} (${input.startTime}-${input.endTime}).`,
+              },
+            });
+          }
+
+          return created;
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      ) {
+        throw new ConflictException(
+          'Wykryto równoczesną rezerwację tej sali. Odśwież harmonogram i spróbuj ponownie.',
+        );
+      }
+      throw error;
+    }
 
     if (this.mail && user.email) {
       void this.mail.sendMail({
@@ -282,11 +296,15 @@ export class ReservationsService {
       .replace(/\.\d{3}Z$/, 'Z');
 
     const escapeIcs = (val: string) =>
-      val.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+      val
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,')
+        .replace(/\r?\n/g, '\\n');
 
     const location = `Uniwersytet WSB Merito Gdynia, Budynek ${reservation.room.building}, piętro ${reservation.room.floor}, Sala ${reservation.room.id}`;
     const summary = `${reservation.subject} – Sala ${reservation.room.id}`;
-    const description = `Sala: ${reservation.room.id} (${reservation.room.name || reservation.room.type})\\nProwadzący: ${reservation.user.name}\\nStatus: ${reservation.status}`;
+    const description = `Sala: ${reservation.room.id} (${reservation.room.name || reservation.room.type})\nProwadzący: ${reservation.user.name}\nStatus: ${reservation.status}`;
 
     const content = [
       'BEGIN:VCALENDAR',
@@ -301,14 +319,16 @@ export class ReservationsService {
       `DTEND;TZID=Europe/Warsaw:${endCompact}`,
       `SUMMARY:${escapeIcs(summary)}`,
       `LOCATION:${escapeIcs(location)}`,
-      `DESCRIPTION:${description}`,
+      `DESCRIPTION:${escapeIcs(description)}`,
       'END:VEVENT',
       'END:VCALENDAR',
       '',
     ].join('\r\n');
 
+    const safeRoomId = reservation.room.id.replace(/[/\\:*?"<>|]/g, '-');
+
     return {
-      filename: `rezerwacja-sala-${reservation.room.id.replace('/', '-')}-${reservation.date}.ics`,
+      filename: `rezerwacja-sala-${safeRoomId}-${reservation.date}.ics`,
       content,
     };
   }
@@ -324,7 +344,7 @@ export class ReservationsService {
       throw new BadRequestException('Godzina zakończenia musi być późniejsza niż rozpoczęcia.');
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getWarsawDateString();
     if (date < today) {
       throw new BadRequestException('Nie można tworzyć rezerwacji w przeszłości.');
     }

@@ -6,6 +6,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { getWarsawDateString } from '../common/utils/date.util';
 import {
   Room,
   RoomSchedule,
@@ -20,7 +21,7 @@ export class RoomsController {
 
   @Get()
   getRoomSummaries(@Query('date') date?: string): Promise<RoomSummary[]> {
-    const targetDate = date || new Date().toISOString().slice(0, 10);
+    const targetDate = date || getWarsawDateString();
     return this.roomsService.getRoomSummaries(targetDate);
   }
 
@@ -59,7 +60,7 @@ export class RoomsController {
     @Param('id') id: string,
     @Query('date') date?: string,
   ): Promise<RoomSchedule> {
-    const targetDate = date || new Date().toISOString().slice(0, 10);
+    const targetDate = date || getWarsawDateString();
     return this.roomsService.getRoomSchedule(id, targetDate);
   }
 }

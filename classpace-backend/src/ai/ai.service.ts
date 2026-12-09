@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { getWarsawDateString } from '../common/utils/date.util';
 import { PrismaService } from '../prisma.service';
 import { RoomsService, type Room } from '../rooms/rooms.service';
 
@@ -127,13 +128,25 @@ export class AiService {
 
       const navigationHint = this.matchDirectoryHint(trimmed);
 
-      const queryDate =
-        filters.date || context?.date || new Date().toISOString().slice(0, 10);
-      const queryStart = filters.startTime || context?.startTime || '08:00';
+      const safeContextDate =
+        context?.date && /^\d{4}-\d{2}-\d{2}$/.test(context.date)
+          ? context.date
+          : null;
+      const safeContextStart =
+        context?.startTime && /^\d{2}:\d{2}$/.test(context.startTime)
+          ? context.startTime
+          : null;
+      const safeContextEnd =
+        context?.endTime && /^\d{2}:\d{2}$/.test(context.endTime)
+          ? context.endTime
+          : null;
+
+      const queryDate = filters.date || safeContextDate || getWarsawDateString();
+      const queryStart = filters.startTime || safeContextStart || '08:00';
       const queryEnd =
         filters.startTime || filters.duration
           ? this.addMinutes(queryStart, filters.duration || 90)
-          : context?.endTime || '09:30';
+          : safeContextEnd || '09:30';
 
       const suggestedRooms = await this.roomsService.getAvailableRooms(
         queryDate,
@@ -270,27 +283,24 @@ export class AiService {
       floor = 2;
     }
 
-    // Wykrywanie daty (YYYY-MM-DD, dziś, jutro, pojutrze)
+    // Wykrywanie daty (YYYY-MM-DD, dziś, jutro, pojutrze w strefie Europe/Warsaw)
     let date: string | null = null;
     const explicitDate = lower.match(/\b(\d{4}-\d{2}-\d{2})\b/);
     if (explicitDate) {
       date = explicitDate[1];
     } else if (lower.includes('pojutrze')) {
-      const d = new Date();
-      d.setDate(d.getDate() + 2);
-      date = d.toISOString().slice(0, 10);
+      date = getWarsawDateString(2);
     } else if (lower.includes('jutro')) {
-      const d = new Date();
-      d.setDate(d.getDate() + 1);
-      date = d.toISOString().slice(0, 10);
+      date = getWarsawDateString(1);
     } else if (lower.includes('dziś') || lower.includes('dzis') || lower.includes('dzisiaj')) {
-      date = new Date().toISOString().slice(0, 10);
+      date = getWarsawDateString(0);
     }
 
     // Wykrywanie godziny rozpoczęcia
     let startTime: string | null = null;
     const timeMatch =
       lower.match(/(?:o|od|godz\.?)\s*(\d{1,2})[:.](\d{2})/) ||
+      lower.match(/\b(\d{1,2}):(\d{2})\b/) ||
       lower.match(/(?:o|od|godz\.?)\s*(\d{1,2})\b/);
     if (timeMatch) {
       const hh = Number.parseInt(timeMatch[1], 10);
@@ -310,7 +320,7 @@ export class AiService {
       duration = 45;
     }
 
-    // Wykrywanie liczby osób (unika mylenia z godziną, piętrem czy datą)
+    // Wykrywanie liczby osób (unika mylenia z godziną, piętrem, datą i numerem sali)
     let capacity: number | null = null;
     const capExplicit =
       lower.match(/(?:dla|min\.?|minimum|ok\.?|około|okolo|na)\s*(\d{1,3})\s*(?:os[oó]b|student|miejsc|ludzi|uczestnik)/) ||
@@ -321,6 +331,8 @@ export class AiService {
       const cleanedForNumber = lower
         .replace(/\d{4}-\d{2}-\d{2}/g, ' ')
         .replace(/(?:o|od|godz\.?)\s*\d{1,2}(?:[:.]\d{2})?/g, ' ')
+        .replace(/\b\d{1,2}:\d{2}\b/g, ' ')
+        .replace(/(?:sal[aiyęe]|pok[oó]j|nr\.?|aula)\s*\d{1,3}(?:\/\d{1,3})?/g, ' ')
         .replace(/pi[eę]tr[oa]?\s*-?\d/g, ' ')
         .replace(/-1\b/g, ' ')
         .replace(/(?:45|90|180)\s*min/g, ' ');
@@ -362,7 +374,7 @@ export class AiService {
     apiKey: string,
     model: string,
   ): Promise<RoomAssistantFilters> {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getWarsawDateString();
     const response = await fetch(apiUrl, {
       method: 'POST',
       headers: {
@@ -423,7 +435,8 @@ export class AiService {
   }
 
   private addMinutes(start: string, minutes: number): string {
-    const [h, m] = start.split(':').map(Number);
+    const safeStart = /^\d{2}:\d{2}$/.test(start) ? start : '08:00';
+    const [h, m] = safeStart.split(':').map(Number);
     const total = Math.min(23 * 60 + 55, h * 60 + m + minutes);
     return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
   }

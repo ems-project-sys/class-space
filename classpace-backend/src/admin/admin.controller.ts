@@ -13,6 +13,7 @@ import {
 import { IsBoolean, IsIn, IsOptional } from 'class-validator';
 import { JwtAuthGuard, type AuthenticatedRequest } from '../auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../common/guards/roles.guard';
+import { getWarsawDateString } from '../common/utils/date.util';
 import { CancelReservationDto } from '../reservations/dto/reservation.dto';
 import { ReservationsService } from '../reservations/reservations.service';
 import { CreateRoomDto, UpdateRoomDto } from '../rooms/dto/room.dto';
@@ -44,8 +45,8 @@ export class AdminController {
 
   @Get('overview')
   @Roles('admin', 'portiernia')
-  overview() {
-    return this.adminService.getOverview();
+  overview(@Req() req: AuthenticatedRequest) {
+    return this.adminService.getOverview(req.user.role);
   }
 
   @Get('users')
@@ -67,7 +68,7 @@ export class AdminController {
   @Get('rooms')
   @Roles('admin', 'portiernia')
   listRooms(@Query('date') date?: string) {
-    const targetDate = date || new Date().toISOString().slice(0, 10);
+    const targetDate = date || getWarsawDateString();
     return this.roomsService.getRoomSummaries(targetDate, true);
   }
 
@@ -117,7 +118,10 @@ export class AdminController {
   @Roles('admin')
   getLogs(@Query('limit') limit?: string) {
     const parsed = limit ? Number.parseInt(limit, 10) : 100;
-    return this.adminService.getSystemLogs(Number.isNaN(parsed) ? 100 : parsed);
+    const safeLimit = Number.isNaN(parsed)
+      ? 100
+      : Math.min(Math.max(parsed, 10), 250);
+    return this.adminService.getSystemLogs(safeLimit);
   }
 
   @Get('ai-metrics')

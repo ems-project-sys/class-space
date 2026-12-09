@@ -3,42 +3,47 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { getWarsawDateString } from '../common/utils/date.util';
 import { PrismaService } from '../prisma.service';
 
 @Injectable()
 export class AdminService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getOverview() {
-    const today = new Date().toISOString().slice(0, 10);
-    const [
-      totalRooms,
-      activeRooms,
-      totalUsers,
-      activeReservationsToday,
-      openIssues,
-      aiQueriesLast24h,
-      aiErrorsLast24h,
-    ] = await Promise.all([
-      this.prisma.room.count(),
-      this.prisma.room.count({ where: { isActive: true } }),
+  async getOverview(role = 'admin') {
+    const today = getWarsawDateString();
+    const isAdmin = role === 'admin';
+
+    const [totalRooms, activeRooms, activeReservationsToday, openIssues] =
+      await Promise.all([
+        this.prisma.room.count(),
+        this.prisma.room.count({ where: { isActive: true } }),
+        this.prisma.reservation.count({
+          where: { date: today, status: 'ACTIVE' },
+        }),
+        this.prisma.issue.count({
+          where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
+        }),
+      ]);
+
+    if (!isAdmin) {
+      return {
+        totalRooms,
+        activeRooms,
+        activeReservationsToday,
+        openIssues,
+        timestamp: new Date().toISOString(),
+      };
+    }
+
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [totalUsers, aiQueriesLast24h, aiErrorsLast24h] = await Promise.all([
       this.prisma.user.count(),
-      this.prisma.reservation.count({
-        where: { date: today, status: 'ACTIVE' },
-      }),
-      this.prisma.issue.count({
-        where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
+      this.prisma.aiQueryLog.count({
+        where: { createdAt: { gte: since24h } },
       }),
       this.prisma.aiQueryLog.count({
-        where: {
-          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-        },
-      }),
-      this.prisma.aiQueryLog.count({
-        where: {
-          status: 'ERROR',
-          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-        },
+        where: { status: 'ERROR', createdAt: { gte: since24h } },
       }),
     ]);
 
@@ -86,6 +91,12 @@ export class AdminService {
 
     if (userId === actorId && data.isActive === false) {
       throw new BadRequestException('Nie możesz dezaktywować własnego konta.');
+    }
+
+    if (userId === actorId && data.role !== undefined && data.role !== 'admin') {
+      throw new BadRequestException(
+        'Nie możesz obniżyć własnej roli administratora.',
+      );
     }
 
     if (
